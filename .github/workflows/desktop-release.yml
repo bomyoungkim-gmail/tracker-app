@@ -1,0 +1,58 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "v*-beta.*"
+
+jobs:
+  release:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+          - os: macos-latest
+            platform: mac
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck desktop
+        run: pnpm --filter desktop typecheck
+
+      - name: Set release channel
+        id: channel
+        shell: bash
+        run: |
+          if [[ "${{ github.ref_name }}" == *"-beta."* ]]; then
+            echo "RELEASE_CHANNEL=beta" >> $GITHUB_ENV
+            echo "RELEASE_TYPE=prerelease" >> $GITHUB_ENV
+          else
+            echo "RELEASE_CHANNEL=stable" >> $GITHUB_ENV
+            echo "RELEASE_TYPE=release" >> $GITHUB_ENV
+          fi
+
+      - name: Build & publish
+        run: pnpm --filter desktop exec electron-builder --${{ matrix.platform }} --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ env.RELEASE_CHANNEL }}
+          RELEASE_TYPE: ${{ env.RELEASE_TYPE }}
+          # macOS code signing (optional — remove if not signing)
+          # CSC_LINK: ${{ secrets.MAC_CERTS }}
+          # CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}

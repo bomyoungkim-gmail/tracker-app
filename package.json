@@ -1,0 +1,36 @@
+{
+  "name": "tracker-app",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "backend",
+    "web",
+    "desktop"
+  ],
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint backend/src/**/*.ts web/src/**/*.tsx web/src/**/*.ts desktop/src/**/*.ts desktop/src/**/*.tsx",
+    "format": "prettier --write backend/src/**/*.ts web/src/**/*.tsx web/src/**/*.ts desktop/src/**/*.ts desktop/src/**/*.tsx",
+    "format:check": "prettier --check backend/src/**/*.ts web/src/**/*.tsx web/src/**/*.ts desktop/src/**/*.ts desktop/src/**/*.tsx"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.4.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "prettier": "^3.8.3",
+    "typescript": "^5.4.5",
+    "typescript-eslint": "^8.59.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@prisma/client",
+      "prisma",
+      "better-sqlite3",
+      "electron",
+      "keytar",
+      "active-win"
+    ]
+  }
+}

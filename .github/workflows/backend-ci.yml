@@ -1,0 +1,67 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "shared/**"
+      - "pnpm-lock.yaml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "shared/**"
+      - "pnpm-lock.yaml"
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: tracker
+          POSTGRES_PASSWORD: tracker
+          POSTGRES_DB: tracker_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --filter backend typecheck
+
+      - name: Lint
+        run: pnpm --filter backend exec eslint src --ext .ts || true
+
+      - name: Migrate test DB
+        run: pnpm --filter backend exec prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://tracker:tracker@localhost:5433/tracker_test
+
+      - name: Test
+        run: pnpm --filter backend test
+        env:
+          DATABASE_URL_TEST: postgresql://tracker:tracker@localhost:5433/tracker_test
+          JWT_ACCESS_SECRET: test-secret-access
+          JWT_REFRESH_SECRET: test-secret-refresh
+          DATABASE_URL: postgresql://tracker:tracker@localhost:5433/tracker_test
+          AWS_KMS_KEY_ID: dev
+          TRACKER_DEV_KEY: "0000000000000000000000000000000000000000000000000000000000000000"

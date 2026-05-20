@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "outDir": "dist/renderer",
+    "rootDir": "src/renderer",
+    "types": ["node"],
+    "paths": {}
+  },
+  "include": ["src/renderer/**/*", "src/preload/index.ts", "src/storage/db.ts"],
+  "exclude": ["node_modules", "dist"]
+}

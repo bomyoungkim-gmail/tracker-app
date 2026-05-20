@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth & Org ───────────────────────────────────────────────────────────────
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users       User[]
+  clients     Client[]
+  teams       Team[]
+  submissions TimesheetSubmission[]
+  agentPolicy AgentPolicy?
+
+  @@map("organizations")
+}
+
+enum UserRole {
+  LAWYER
+  MANAGER
+  FIRM_ADMIN
+}
+
+model User {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  email          String   @unique
+  passwordHash   String
+  name           String
+  role           UserRole @default(LAWYER)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  managedTeam     Team?   @relation("TeamManager")
+  memberOfTeam    TeamMember?
+  events          TimeTrackEvent[]
+  entries         TimeTrackEntry[]
+  submissions     TimesheetSubmission[]
+  reviewedSubmissions TimesheetSubmission[] @relation("SubmissionReviewer")
+  agentInstances  AgentInstance[]
+  refreshTokens   RefreshToken[]
+
+  @@index([organizationId])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ─── Teams ────────────────────────────────────────────────────────────────────
+
+model Team {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  managerId      String   @unique
+  manager        User     @relation("TeamManager", fields: [managerId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  members TeamMember[]
+
+  @@index([organizationId])
+  @@map("teams")
+}
+
+model TeamMember {
+  userId    String @id
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+
+  @@index([teamId])
+  @@map("team_members")
+}
+
+// ─── Billing Hierarchy: Client → Matter ───────────────────────────────────────
+
+model Client {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  archivedAt     DateTime?
+
+  matters Matter[]
+
+  @@index([organizationId, active])
+  @@map("clients")
+}
+
+model Matter {
+  id             String   @id @default(cuid())
+  clientId       String
+  client         Client   @relation(fields: [clientId], references: [id])
+  name           String
+  matchPatterns  String[]
+  defaultBillable Boolean @default(true)
+  hourlyRate     Decimal? @db.Decimal(10, 2)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  archivedAt     DateTime?
+
+  events   TimeTrackEvent[]
+  sessions TimeTrackSession[]
+  entries  TimeTrackEntry[]
+
+  @@index([clientId, active])
+  @@map("matters")
+}
+
+// ─── Agent & Events ───────────────────────────────────────────────────────────
+
+model AgentInstance {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  platform     String
+  osVersion    String
+  agentVersion String
+  hostname     String?
+  installedAt  DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+  active       Boolean  @default(true)
+
+  @@index([userId, active])
+  @@map("agent_instances")
+}
+
+// windowTitle is encrypted at rest via AWS KMS (see ADR-0003).
+// windowTitleHash (SHA-256 of normalized plaintext) is stored unencrypted
+// and used by the Aggregation Job for grouping — it never calls KMS.
+model TimeTrackEvent {
+  id                    String   @id @default(cuid())
+  userId                String
+  user                  User     @relation(fields: [userId], references: [id])
+  matterId              String?
+  matter                Matter?  @relation(fields: [matterId], references: [id])
+  agentInstanceId       String
+  occurredAt            DateTime
+  durationSeconds       Int
+  processName           String
+  windowTitle           String?  // encrypted via KMS — never read by Aggregation Job
+  windowTitleHash       String?  // SHA-256 of normalized plaintext — safe to index
+  hadInput              Boolean
+  hadInputInActiveWindow Boolean
+  isIdle                Boolean
+  isPausedByUser        Boolean
+  powerState            String
+  activityPolicyVersion String   @default("default")
+  agentVersion          String
+  idempotencyKey        String   @unique
+  timeTrackSessionId    String?
+  createdAt             DateTime @default(now())
+
+  @@index([userId, occurredAt])
+  @@index([matterId, occurredAt])
+  @@index([userId, windowTitleHash])
+  @@index([timeTrackSessionId])
+  @@map("time_track_events")
+}
+
+// ─── Sessions & Entries ───────────────────────────────────────────────────────
+
+// Sessions are derived exclusively by the Aggregation Job (see ADR-0001).
+// The Agent never creates Sessions — it only sends Events.
+model TimeTrackSession {
+  id                 String   @id @default(cuid())
+  userId             String
+  matterId           String?
+  matter             Matter?  @relation(fields: [matterId], references: [id])
+  startedAt          DateTime
+  endedAt            DateTime?
+  activeSeconds      Int
+  idleSeconds        Int      @default(0)
+  pausedSeconds      Int      @default(0)
+  primaryProcess     String
+  primaryDocument    String?  // stores encrypted windowTitle — not decrypted by job
+  appBreakdown       Json     @default("{}")
+  inconsistencyFlags String[]
+  finalized          Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([userId, startedAt])
+  @@index([matterId, startedAt])
+  @@map("time_track_sessions")
+}
+
+enum TimeTrackEntryStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model TimeTrackEntry {
+  id              String               @id @default(cuid())
+  userId          String
+  user            User                 @relation(fields: [userId], references: [id])
+  matterId        String?
+  matter          Matter?              @relation(fields: [matterId], references: [id])
+  primaryProcess  String               @default("")
+  sessionIds      String[]
+  startedAt       DateTime
+  endedAt         DateTime
+  billableSeconds Int
+  isBillable      Boolean              @default(true)
+  description     String?
+  status          TimeTrackEntryStatus @default(DRAFT)
+  submissionId    String?
+  submission      TimesheetSubmission? @relation(fields: [submissionId], references: [id])
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([userId, startedAt])
+  @@index([matterId, startedAt])
+  @@index([submissionId])
+  @@map("time_track_entries")
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPORTED
+}
+
+model TimesheetSubmission {
+  id              String           @id @default(cuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id])
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  periodStart     DateTime
+  periodEnd       DateTime
+  totalSeconds    Int
+  billableSeconds Int
+  status          SubmissionStatus @default(PENDING)
+  submittedAt     DateTime         @default(now())
+  reviewedById    String?
+  reviewedBy      User?            @relation("SubmissionReviewer", fields: [reviewedById], references: [id])
+  reviewedAt      DateTime?
+  reviewerComment String?
+  exportedAt      DateTime?
+
+  entries TimeTrackEntry[]
+
+  @@index([userId, periodStart])
+  @@index([organizationId, status])
+  @@map("timesheet_submissions")
+}
+
+// ─── Firm Configuration ───────────────────────────────────────────────────────
+
+// ActivityPolicy config persisted per org — loaded by Agent and Aggregation Job (see ADR-0002).
+model AgentPolicy {
+  id                          String  @id @default(cuid())
+  organizationId              String  @unique
+  organization                Organization @relation(fields: [organizationId], references: [id])
+  idleThresholdSeconds        Int     @default(300)
+  idleThresholdMin            Int     @default(60)
+  requireInputInActiveWindow  Boolean @default(false)
+  inputDensityEnabled         Boolean @default(false)
+  inputDensityMinEventsPerMin Int     @default(3)
+  lawyersCanCreateMatters     Boolean @default(true)
+  updatedAt                   DateTime @updatedAt
+
+  @@map("agent_policies")
+}
+
+// ─── Audit Log (SOC 2) ────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
