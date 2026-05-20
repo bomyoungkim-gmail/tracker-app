@@ -9,7 +9,6 @@ Download the latest installer from the GitHub Releases page of this repository (
 
 - **Windows**: `Lawrence-Time-Tracker-Setup-x.y.z.exe`
 - **macOS**: `Lawrence-Time-Tracker-x.y.z.dmg`
-- **Linux**: `Lawrence-Time-Tracker-x.y.z.AppImage`
 
 ### Does it start automatically?
 Yes. On first launch the agent enables "start at login" automatically. You can disable this in **Configurações → Conta → Iniciar com o sistema**.
@@ -18,7 +17,6 @@ Yes. On first launch the agent enables "start at login" automatically. You can d
 The SQLite database is stored at:
 - **Windows**: `%APPDATA%\lawrence-time-tracker\tracker.db`
 - **macOS**: `~/Library/Application Support/lawrence-time-tracker/tracker.db`
-- **Linux**: `~/.config/lawrence-time-tracker/tracker.db`
 
 ---
 
@@ -38,10 +36,9 @@ No. The agent runs as the current user. No elevated permissions are required.
 ## Tracking Behaviour
 
 ### What does the agent record?
-Each 30-second window: active application process name, window title hash (SHA-256, never the plaintext), whether the user had keyboard/mouse input, and the active matter.
+Each 30-second window: active application process name, active window title, a SHA-256 hash of that title (used by the server for aggregation), whether the user had keyboard/mouse input, and the active matter.
 
 ### What is NOT recorded?
-- Window title plaintext — only a hash is stored and synced
 - Screenshots
 - Keystrokes or clipboard contents
 - Any data outside the focused application
@@ -130,7 +127,7 @@ On macOS Sonoma and later, login items may be hidden by default. Check **System 
 ## Privacy & Security
 
 ### Does the server ever see my window titles?
-No. Window titles are hashed with SHA-256 on the device before any data leaves the machine. The server only stores and compares hashes.
+Yes. Window titles are stored on the server and used for session aggregation. A SHA-256 hash of each title is also stored so the aggregation job can group sessions without decrypting stored data. Encryption of window titles at rest (AWS KMS) is planned for a future release.
 
 ### Can my manager see what I'm working on?
 Managers see:

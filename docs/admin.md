@@ -118,10 +118,10 @@ The system automatically flags suspicious patterns for manager review.
 
 | Flag | Trigger |
 |------|---------|
-| `idle_gap` | Large gap between events with no idle state recorded |
-| `no_description` | Entry submitted without a description |
-| `no_input` | Long entry with no keyboard/mouse activity |
-| `after_hours` | Entry recorded outside 08:00–20:00 (if after-hours capture is disabled) |
+| `LONG_SESSION_NO_IDLE` | Session longer than 6 hours with zero idle time recorded |
+| `EXCESSIVE_DAILY_HOURS` | Total active hours on a calendar day exceeds 12 hours |
+| `SUSPICIOUS_INPUT_PATTERN` | Input events arrive at suspiciously regular intervals (low variance) |
+| `ENTRY_NO_DESCRIPTION` | Time entry was promoted to draft without a description |
 
 Flags appear in the manager drilldown view next to the affected entry.
 
@@ -146,10 +146,10 @@ Managers can select multiple pending submissions and approve them at once via th
 
 ## Data Retention & LGPD
 
-- Raw event data (keystroke density, process names, window title hashes) is stored for **180 days** then purged automatically.
-- Window titles are stored only as SHA-256 hashes — the plaintext is never sent to the server.
+- Raw event data (keystroke density, process names, window titles) is stored for **180 days** then purged automatically.
+- Window titles are stored on the server along with their SHA-256 hash. Encryption at rest (AWS KMS) is planned for a future release.
 - Users can request a full data export (`GET /account/data-export`) or account deletion (`DELETE /account/data`) at any time.
-- Firm Admins can see aggregated metrics but never see raw window titles.
+- Firm Admins can see aggregated metrics but the manager drilldown blurs process names and descriptions by default — click to reveal.
 
 ---
 
