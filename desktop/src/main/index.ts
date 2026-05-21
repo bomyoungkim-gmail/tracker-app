@@ -213,7 +213,12 @@ app.whenReady().then(async () => {
 
   // ─── Capture bootstrap ───────────────────────────────────────────────────
 
+  let stopCapture: (() => void) | null = null;
+
   async function bootstrapCapture() {
+    stopCapture?.();
+    stopCapture = null;
+
     const agentInstanceId = await getStoredAgentInstanceId(API_BASE, () => getStoredToken());
     const inputTracker = createInputTracker();
 
@@ -228,7 +233,7 @@ app.whenReady().then(async () => {
       fetch: globalThis.fetch,
     });
 
-    startWindowPoller((windowInfo) => {
+    const stopPoller = startWindowPoller((windowInfo) => {
       if (!windowInfo) return;
       lastWindowProcessName = windowInfo.processName;
       const idleSeconds = idleDetector.getIdleSeconds();
@@ -279,9 +284,10 @@ app.whenReady().then(async () => {
 
       // Auto-suggest/assign matter when none selected
       if (!currentMatterId) {
-        // 1. learned via past confirmations
+        // 1. learned via past confirmations (only if matter is still active)
         const learnedId = db.getLearnedMatter(windowInfo.processName);
-        if (learnedId) {
+        const activeMatters = db.getActiveMatters();
+        if (learnedId && activeMatters.some((m) => m.id === learnedId)) {
           currentMatterId = learnedId;
           lastSuggestedMatterId = null;
         } else {
@@ -338,12 +344,12 @@ app.whenReady().then(async () => {
       }
     });
 
-    setInterval(() => uploader.upload(), UPLOAD_INTERVAL_MS);
+    const uploadInterval = setInterval(() => uploader.upload(), UPLOAD_INTERVAL_MS);
     uploader.upload();
 
     const doPolicySync = () =>
       syncActivityPolicy({ db, apiBase: API_BASE, getToken, fetch: globalThis.fetch });
-    setInterval(doPolicySync, MATTERS_SYNC_INTERVAL_MS);
+    const policySyncInterval = setInterval(doPolicySync, MATTERS_SYNC_INTERVAL_MS);
     doPolicySync();
 
     const doMattersSync = () =>
@@ -357,9 +363,20 @@ app.whenReady().then(async () => {
           mainWindow?.webContents.send("matter-archived", id);
         },
       });
-    setInterval(doMattersSync, MATTERS_SYNC_INTERVAL_MS);
+    const mattersSyncInterval = setInterval(doMattersSync, MATTERS_SYNC_INTERVAL_MS);
     doMattersSync();
+
+    stopCapture = () => {
+      stopPoller();
+      clearInterval(uploadInterval);
+      clearInterval(policySyncInterval);
+      clearInterval(mattersSyncInterval);
+    };
   }
+
+  // Purge local SQLite data older than 30 days on startup
+  db.purgeOldEvents(30);
+  db.purgeOldCachedEntries(30);
 
   bootstrapCapture().catch(() => {
     console.log("[tracker] Not authenticated — waiting for login.");

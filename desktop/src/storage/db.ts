@@ -56,11 +56,13 @@ export interface LocalDb {
   countUnsyncedEvents(): number;
   markSynced(idempotencyKeys: string[]): void;
   incrementAttempts(idempotencyKeys: string[]): void;
+  purgeOldEvents(retentionDays: number): void;
   upsertMatter(matter: LocalMatter): void;
   getActiveMatters(): LocalMatter[];
   markMatterArchived(id: string): void;
   upsertCachedEntry(entry: CachedEntry): void;
   getCachedEntriesForDay(date: string): CachedEntry[];
+  purgeOldCachedEntries(retentionDays: number): void;
   recordMatterConfirmation(processName: string, matterId: string): void;
   getLearnedMatter(processName: string): string | null;
   close(): void;
@@ -233,6 +235,11 @@ export function createDb(path: string): LocalDb {
       batch(idempotencyKeys);
     },
 
+    purgeOldEvents(retentionDays: number): void {
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+      raw.prepare(`DELETE FROM events WHERE synced = 1 AND occurredAt < ?`).run(cutoff);
+    },
+
     upsertMatter(matter: LocalMatter): void {
       upsertMatterStmt.run({ ...matter, archived: matter.archived ? 1 : 0, matchPatterns: JSON.stringify(matter.matchPatterns) });
     },
@@ -257,6 +264,11 @@ export function createDb(path: string): LocalDb {
       type Row = Omit<CachedEntry, "isBillable"> & { isBillable: number };
       const rows = raw.prepare(`SELECT * FROM entries_cache WHERE startedAt >= ? AND startedAt <= ? ORDER BY startedAt ASC`).all(dayStart, dayEnd) as Row[];
       return rows.map(r => ({ ...r, isBillable: r.isBillable === 1 }));
+    },
+
+    purgeOldCachedEntries(retentionDays: number): void {
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+      raw.prepare(`DELETE FROM entries_cache WHERE startedAt < ?`).run(cutoff);
     },
 
     recordMatterConfirmation(processName: string, matterId: string): void {
