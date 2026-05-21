@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { LocalDb } from "../storage/db.js";
 
 interface ActivityPolicy {
@@ -11,6 +12,13 @@ export interface PolicySyncDeps {
   apiBase: string;
   getToken: () => Promise<string | null>;
   fetch: typeof globalThis.fetch;
+}
+
+function policyVersion(p: ActivityPolicy): string {
+  return createHash("sha256")
+    .update(`${p.idleThresholdSeconds}|${p.requireInputInActiveWindow}|${p.inputDensityEnabled}`)
+    .digest("hex")
+    .slice(0, 8);
 }
 
 export async function syncActivityPolicy(deps: PolicySyncDeps): Promise<void> {
@@ -29,12 +37,14 @@ export async function syncActivityPolicy(deps: PolicySyncDeps): Promise<void> {
       UPDATE agent_policy SET
         idleThresholdSeconds = ?,
         requireInputInActiveWindow = ?,
-        inputDensityEnabled = ?
+        inputDensityEnabled = ?,
+        activityPolicyVersion = ?
       WHERE id = 1
     `).run(
       policy.idleThresholdSeconds,
       policy.requireInputInActiveWindow ? 1 : 0,
       policy.inputDensityEnabled ? 1 : 0,
+      policyVersion(policy),
     );
   } catch {
     // network error — keep existing policy
