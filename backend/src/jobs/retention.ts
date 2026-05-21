@@ -1,6 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 
-const RETENTION_DAYS = 90;
+const RETENTION_DAYS = 180;
 
 export async function runRetention(): Promise<void> {
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
